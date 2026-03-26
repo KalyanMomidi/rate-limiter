@@ -1,0 +1,41 @@
+version: "3.9"
+
+services:
+
+  # Redis — the state storage for rate limiting
+  redis:
+    image: redis:7-alpine          # alpine = minimal size, production-ready
+    container_name: rate-limiter-redis
+    ports:
+      - "6379:6379"                # host:container port mapping
+    volumes:
+      - redis_data:/data           # persist data across container restarts
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Rate Limiter Application
+  app:
+    build:
+      context: ..                  # build context is project root
+      dockerfile: docker/Dockerfile
+    container_name: rate-limiter-app
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env                    # loads your .env file into the container
+    environment:
+      - REDIS_HOST=redis           # override host — use service name, not localhost
+    depends_on:
+      redis:
+        condition: service_healthy # wait for Redis to be healthy before starting app
+    restart: unless-stopped
+    volumes:
+      - ../config:/app/config      # mount config so rule changes don't need rebuild
+
+# Named volume — data persists even if container is deleted
+volumes:
+  redis_data:
